@@ -1,0 +1,432 @@
+#!/usr/bin/env bash
+# @describe Create and maintain Python scripts, packages, and CLAUDE.md via uv.
+#   Commands are idempotent: re-running on existing files is safe.
+#   When no <name> argument is given, subcommand help is shown.
+#
+# @flag -n --dry-run  Print what would be done without making any changes
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+_dry() {
+    [[ "${argc_dry_run:-0}" -eq 1 ]]
+}
+
+# ---------------------------------------------------------------------------
+# script helpers
+# ---------------------------------------------------------------------------
+
+_script_init() {
+    local name="$1"
+    if _dry; then
+        echo "[dry-run] uv init --script $name"
+        return 0
+    fi
+    local out rc
+    out=$(uv init --script "$name" 2>&1)
+    rc=$?
+    if [[ $rc -ne 0 ]]; then
+        [[ "$out" == *"is already a PEP 723 script"* ]] && return 0
+        echo "Error initializing script: $out" >&2
+        return $rc
+    fi
+}
+
+_script_policy() {
+    local name="$1"
+
+    if [[ ! -f "$name" ]]; then
+        _dry && echo "[dry-run] would apply script policy to (not yet created): $name" && return 0
+        echo "Error: script file not found: $name" >&2
+        return 1
+    fi
+
+    local shebang="#!/usr/bin/env -S uv run --script"
+    local mode_line="# -*- python -*-"
+    local is_py=false
+    [[ "$name" == *.py ]] && is_py=true
+
+    mapfile -t orig < "$name"
+
+    local new=()
+    local changed=false
+    local idx=0
+
+    # Line 1: correct uv shebang (replace any existing shebang)
+    if [[ "${orig[0]:-}" == \#!* ]]; then
+        [[ "${orig[0]}" != "$shebang" ]] && changed=true
+        idx=1
+    else
+        changed=true
+    fi
+    new+=("$shebang")
+
+    # Line 2 (non-.py only): Emacs mode hint
+    if [[ "$is_py" == false ]]; then
+        if [[ "${orig[$idx]:-}" == "$mode_line" ]]; then
+            new+=("$mode_line")
+            ((idx++))
+        else
+            new+=("$mode_line")
+            changed=true
+        fi
+    fi
+
+    # Remaining lines unchanged
+    for ((i=idx; i<${#orig[@]}; i++)); do
+        new+=("${orig[$i]}")
+    done
+
+    if [[ "$changed" == false ]]; then
+        if [[ ! -x "$name" ]]; then
+            if _dry; then
+                echo "[dry-run] would chmod +x $name"
+            else
+                chmod +x "$name"
+                echo "Made executable: $name"
+            fi
+        fi
+        return 0
+    fi
+
+    if _dry; then
+        echo "[dry-run] would update shebang/mode line in: $name"
+        return 0
+    fi
+
+    printf '%s\n' "${new[@]}" > "$name"
+    chmod +x "$name"
+    echo "Policy applied: $name"
+}
+
+_script_deps() {
+    local name="$1"; shift
+    local deps=("$@")
+    [[ ${#deps[@]} -eq 0 ]] && return 0
+
+    if _dry; then
+        echo "[dry-run] uv add ${deps[*]} --script $name"
+        return 0
+    fi
+    uv add "${deps[@]}" --script "$name"
+}
+
+# ---------------------------------------------------------------------------
+# project helpers
+# ---------------------------------------------------------------------------
+
+_project_init() {
+    local name="$1"
+    if _dry; then
+        echo "[dry-run] uv init $name --package --app --build-backend setuptools"
+        return 0
+    fi
+    local out rc
+    out=$(uv init "$name" --package --app --build-backend setuptools 2>&1)
+    rc=$?
+    if [[ $rc -ne 0 ]]; then
+        [[ "$out" == *"Project is already initialized"* ]] && return 0
+        echo "Error initializing project: $out" >&2
+        return $rc
+    fi
+}
+
+_project_policy() {
+    local name="$1"
+    local toml="$name/pyproject.toml"
+    local readme_md="$name/README.md"
+    local old_entry='readme = "README.md"'
+    local new_entry='readme = {file = "README.org", content-type = "text/org"}'
+
+    if [[ ! -f "$toml" ]]; then
+        _dry && echo "[dry-run] would apply project policy to (not yet created): $toml" && return 0
+        echo "Error: $toml not found" >&2
+        return 1
+    fi
+
+    # Fix readme entry in pyproject.toml
+    if grep -qF "$old_entry" "$toml"; then
+        if _dry; then
+            echo "[dry-run] would update readme entry in $toml"
+        else
+            sed -i "s|$old_entry|$new_entry|" "$toml"
+            echo "Updated readme entry in $toml"
+        fi
+    fi
+
+    # Create README.org if absent
+    local readme_org="$name/README.org"
+    if [[ ! -f "$readme_org" ]]; then
+        if _dry; then
+            echo "[dry-run] would create empty $readme_org"
+        else
+            touch "$readme_org"
+            echo "Created empty $readme_org"
+        fi
+    fi
+
+    # Handle README.md
+    if [[ -f "$readme_md" ]]; then
+        if [[ ! -s "$readme_md" ]]; then
+            if _dry; then
+                echo "[dry-run] would remove empty $readme_md"
+            else
+                rm "$readme_md"
+                echo "Removed empty $readme_md"
+            fi
+        else
+            echo "Note: $readme_md has content, leaving in place"
+        fi
+    fi
+}
+
+_project_deps() {
+    local name="$1"; shift
+    local deps=("$@")
+    [[ ${#deps[@]} -eq 0 ]] && return 0
+
+    if _dry; then
+        echo "[dry-run] uv add ${deps[*]} --directory $name"
+        return 0
+    fi
+    uv add "${deps[@]}" --directory "$name"
+}
+
+# ---------------------------------------------------------------------------
+# stanza/compose helpers
+# ---------------------------------------------------------------------------
+
+_stanzas_dir() {
+    echo "${argc_stanzas_dir:-${PYINIT_STANZAS_DIR:-${SCRIPT_DIR}/stanzas}}"
+}
+
+_prompts_dir() {
+    echo "${argc_prompts_dir:-${PYINIT_PROMPTS_DIR:-${SCRIPT_DIR}/prompts}}"
+}
+
+# Strip YAML frontmatter (--- delimited block at top of file)
+_strip_frontmatter() {
+    local file="$1"
+    if ! head -1 "$file" | grep -q '^---$'; then
+        cat "$file"
+        return
+    fi
+    awk 'NR==1 && /^---$/ { in_fm=1; next }
+         in_fm && /^---$/ { in_fm=0; next }
+         !in_fm { print }' "$file"
+}
+
+# Extract a single field value from YAML frontmatter
+_get_fm_field() {
+    local file="$1" field="$2"
+    awk -v f="$field" \
+        'NR==1 && /^---$/ { in_fm=1; next }
+         in_fm && /^---$/ { exit }
+         in_fm { if ($0 ~ "^" f ":") { sub("^" f ": *", ""); print; exit } }' "$file"
+}
+
+# Apply {{PACKAGE}} and {{COMMAND}} substitutions (reads from stdin)
+_apply_vars() {
+    local pkg="$1" cmd="$2"
+    sed "s/{{PACKAGE}}/${pkg}/g; s/{{COMMAND}}/${cmd}/g"
+}
+
+# ---------------------------------------------------------------------------
+# Subcommands
+# ---------------------------------------------------------------------------
+
+# @cmd Create or update a self-contained Python script file.
+#   Runs uv init --script, enforces the uv run shebang, inserts a
+#   Python mode line for non-.py files, and installs any dependencies.
+# @arg name!   Path to the Python script file
+# @arg deps*   Optional PyPI package dependencies
+script() {
+    local name="${argc_name}"
+    _script_init "$name" || return
+    _script_policy "$name" || return
+    _script_deps "$name" "${argc_deps[@]+"${argc_deps[@]}"}"
+}
+
+# @cmd Create or update a Python package directory.
+#   Runs uv init --package, sets the README entry to README.org format,
+#   removes an empty README.md if present, and installs any dependencies.
+# @arg name!   Path to the Python package directory
+# @arg deps*   Optional PyPI package dependencies
+project() {
+    local name="${argc_name}"
+    _project_init "$name" || return
+    _project_policy "$name" || return
+    _project_deps "$name" "${argc_deps[@]+"${argc_deps[@]}"}"
+}
+
+# @cmd List available stanzas for CLAUDE.md composition.
+# @option --stanzas-dir   Directory containing stanza files
+stanzas() {
+    local dir
+    dir="$(_stanzas_dir)"
+    if [[ ! -d "$dir" ]]; then
+        echo "Stanzas directory not found: $dir" >&2
+        return 1
+    fi
+    echo "Available stanzas (${dir}):"
+    local f name desc vars
+    for f in "$dir"/*.md; do
+        [[ -f "$f" ]] || continue
+        name=$(basename "$f" .md)
+        desc=$(_get_fm_field "$f" "description")
+        vars=$(_get_fm_field "$f" "vars")
+        printf "  %-24s %s" "$name" "${desc:-(no description)}"
+        [[ -n "$vars" ]] && printf "  [vars: %s]" "$vars"
+        echo
+    done
+}
+
+# @cmd Compose a CLAUDE.md from stanzas.
+#   Reads stanza files, applies {{PACKAGE}} and {{COMMAND}} substitutions,
+#   and writes the assembled result. Use 'pyinit stanzas' to see options.
+# @option -s --stanzas    Comma-separated stanza names to include
+# @option -p --package    Package name, substituted for {{PACKAGE}}
+# @option -c --command    CLI command name for {{COMMAND}} (defaults to package name)
+# @option -d --description  One-line project description (added as header)
+# @option -o --out        Output file path (default: stdout)
+# @option --stanzas-dir   Directory containing stanza files
+compose() {
+    local dir pkg cmd
+    dir="$(_stanzas_dir)"
+    pkg="${argc_package:-PACKAGE}"
+    cmd="${argc_command:-${argc_package:-COMMAND}}"
+
+    if [[ ! -d "$dir" ]]; then
+        echo "Stanzas directory not found: $dir" >&2
+        return 1
+    fi
+
+    if [[ -z "${argc_stanzas:-}" ]]; then
+        echo "Error: --stanzas is required. Use 'pyinit stanzas' to list options." >&2
+        return 1
+    fi
+
+    local content=""
+
+    # Optional header
+    if [[ -n "${argc_description:-}" ]]; then
+        content+="# ${pkg}"$'\n\n'
+        content+="${argc_description}"$'\n\n'
+    fi
+
+    IFS=',' read -ra stanza_names <<< "${argc_stanzas}"
+    for name in "${stanza_names[@]}"; do
+        name="${name// /}"
+        local f="${dir}/${name}.md"
+        if [[ ! -f "$f" ]]; then
+            echo "Stanza not found: '${name}' (looked in ${dir})" >&2
+            return 1
+        fi
+        local stanza_content
+        stanza_content=$(_strip_frontmatter "$f" | _apply_vars "$pkg" "$cmd")
+        content+="${stanza_content}"$'\n'
+    done
+
+    if _dry; then
+        echo "[dry-run] would write ${#stanza_names[@]} stanzas ($(echo "$content" | wc -l) lines) to ${argc_out:-stdout}"
+        return 0
+    fi
+
+    if [[ -n "${argc_out:-}" ]]; then
+        printf '%s' "$content" > "${argc_out}"
+        echo "Wrote CLAUDE.md to: ${argc_out}" >&2
+    else
+        printf '%s' "$content"
+    fi
+}
+
+# @cmd Show a prompt template, with variable substitution applied.
+#   Use --list to see available prompts.
+# @arg name               Prompt template name (without .md extension)
+# @flag -l --list         List available prompts instead of showing one
+# @option -p --package    Package name for {{PACKAGE}} substitution
+# @option -c --command    CLI command name for {{COMMAND}} (defaults to package name)
+# @option --prompts-dir   Directory containing prompt files
+prompt() {
+    local dir
+    dir="$(_prompts_dir)"
+
+    if [[ "${argc_list:-0}" -eq 1 ]]; then
+        if [[ ! -d "$dir" ]]; then
+            echo "Prompts directory not found: $dir" >&2
+            return 1
+        fi
+        echo "Available prompts (${dir}):"
+        local f name desc
+        for f in "$dir"/*.md; do
+            [[ -f "$f" ]] || continue
+            name=$(basename "$f" .md)
+            desc=$(_get_fm_field "$f" "description")
+            printf "  %-24s %s\n" "$name" "${desc:-(no description)}"
+        done
+        return 0
+    fi
+
+    if [[ -z "${argc_name:-}" ]]; then
+        echo "Error: provide a prompt name or use --list to see options." >&2
+        return 1
+    fi
+
+    local f="${dir}/${argc_name}.md"
+    if [[ ! -f "$f" ]]; then
+        echo "Prompt not found: '${argc_name}' (looked in ${dir})" >&2
+        return 1
+    fi
+
+    local pkg="${argc_package:-PACKAGE}"
+    local cmd="${argc_command:-${argc_package:-COMMAND}}"
+    _strip_frontmatter "$f" | _apply_vars "$pkg" "$cmd"
+}
+
+# ---------------------------------------------------------------------------
+# Dispatch
+# ---------------------------------------------------------------------------
+
+case "${1:-}" in
+    script|project|compose|prompt)
+        [[ $# -eq 1 ]] && set -- "$1" --help
+        ;;
+    stanzas)
+        : # no args is valid — lists all stanzas
+        ;;
+    *)
+        # Auto-detect subcommand from the first non-flag positional arg.
+        # Flags (starting with -) are preserved in place; the subcommand
+        # name is inserted immediately before the first positional arg.
+        _subcmd=""
+        _newargs=()
+        _inserted=false
+        for _arg in "$@"; do
+            if [[ "$_inserted" == false ]] && [[ "$_arg" != -* ]]; then
+                case "$_arg" in
+                    script|project|compose|stanzas|prompt)
+                        # Explicit subcommand preceded by flags — pass through unchanged
+                        _subcmd="$_arg"
+                        ;;
+                    *)
+                        if [[ -f "$_arg" ]]; then
+                            _subcmd="script"
+                        elif [[ -d "$_arg" ]]; then
+                            _subcmd="project"
+                        fi
+                        [[ -n "$_subcmd" ]] && _newargs+=("$_subcmd")
+                        ;;
+                esac
+                _inserted=true
+            fi
+            _newargs+=("$_arg")
+        done
+        if [[ -n "$_subcmd" ]]; then
+            set -- "${_newargs[@]}"
+        else
+            set -- --help
+        fi
+        unset _subcmd _newargs _inserted _arg
+        ;;
+esac
+
+eval "$(argc --argc-eval "$0" "$@")"
