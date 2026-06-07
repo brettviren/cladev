@@ -1,0 +1,96 @@
+#+title: cladev
+
+Composable stanzas, prompt templates, and Claude Code commands for consistent Python package and Python and Bash script development.
+
+* Installation
+
+#+begin_src shell
+uv tool install git+https://github.com/brettviren/cladev.git
+#+end_src
+
+Install the provided Claude Code slash commands at user-global scope:
+
+#+begin_src shell
+cladev setup --user
+#+end_src
+
+Or into just the local project's =.claude/=.
+
+#+begin_src shell
+cladev setup
+#+end_src
+
+* Claude Code Commands
+
+The Claude Code slash commands are the main way to use cladev
+
+| Command        | What it does                                                    |
+|----------------+-----------------------------------------------------------------|
+| ~/pkg-init~    | Scaffold a new Python package and generate its ~CLAUDE.md~      |
+| ~/pkg-compose~ | Recompose or update an existing project's ~CLAUDE.md~           |
+| ~/sh-init~     | Scaffold a new Bash script with ~argc~ argument parsing         |
+| ~/sh-argc~     | Develop a Bash script using ~argc~ in an existing project       |
+
+These commands guide Claude through a structured workflow: presenting stanza options for =CLAUDE.md=, gathering your choices, running the scaffolding, and showing you a starter prompt for the new session.
+
+* CLI Reference
+
+The ~cladev~ command line that the slash commands use is available for scripting and direct use.
+
+** Scaffold a package or script
+
+#+begin_src shell
+cladev project myapp click rich     # uv init --package + install deps
+cladev script myscript.py httpx     # uv init --script + install deps
+#+end_src
+
+These apply some additional scaffolding beyond what =uv init= provides.
+
+** Compose a CLAUDE.md from stanzas
+
+#+begin_src shell
+cladev stanzas                                    # list available stanzas
+
+cladev compose \
+  -s uv,click-cli,code-layering,pytest \
+  -p myapp \
+  -d "Does something useful" \
+  -o myapp/CLAUDE.md
+#+end_src
+
+Stanza variables ~{{PACKAGE}}~ and ~{{COMMAND}}~ are substituted via ~-p~ / ~-c~. ~--command~ defaults to ~--package~ when omitted.
+
+** Show a starter prompt
+
+#+begin_src shell
+cladev prompt --list                 # list available prompts
+cladev prompt build-first -p myapp  # print filled-in prompt for myapp
+#+end_src
+
+Copy the output, fill in the ~[Replace this section...]~ line with what your package should do, then paste it as the first message in a new Claude Code session inside the package directory.
+
+* Available Stanzas
+
+| Stanza          | Description                                      |
+|-----------------+--------------------------------------------------|
+| ~uv~            | uv-based development workflow                    |
+| ~click-cli~     | Click CLI structure and conventions              |
+| ~code-layering~ | Layered architecture; no logic in CLI modules    |
+| ~pytest~        | pytest conventions                               |
+| ~xdg-config~    | XDG config file at ~~/.config/<pkg>/config.toml~ |
+| ~textual-tui~   | TUI via Textual                                  |
+| ~flask-web~     | Web UI via Flask                                 |
+| ~beads~         | Task-driven development with ~bd~                |
+| ~git-local~     | Local-only commit policy                         |
+| ~argc~          | Bash script argument parsing via ~argc~          |
+
+* Configuration
+
+Override stanza and prompt search paths via CLI options, environment variables, or ~$XDG_CONFIG_HOME/cladev/config.toml~ (~/.config/cladev/config.toml~ by default).
+
+| CLI option        | Environment variable    | Purpose                          |
+|-------------------+-------------------------+----------------------------------|
+| ~--stanzas-dir~   | ~CLADEV_STANZAS_DIR~    | Directory containing stanza ~.md~ files |
+| ~--prompts-dir~   | ~CLADEV_PROMPTS_DIR~    | Directory containing prompt ~.md~ files |
+
+Resolution order: CLI option → environment variable → config file → package data.
