@@ -3,8 +3,8 @@ Initialize a new full-featured bash script using argc for argument parsing.
 Start by running the following to load the argc development reference into context:
 
 ```bash
-pyinit stanzas
-pyinit compose -s argc,git-local --package PLACEHOLDER --out /dev/stderr
+cladev stanzas
+cladev compose -s argc,git-local --package PLACEHOLDER --out /dev/stderr
 ```
 
 (Discard the output path error — the goal is to read the stanza content, not write a file yet.)
@@ -20,8 +20,8 @@ Then ask the user for:
 Then execute:
 
 ```bash
-pyinit script <name> [dep1 dep2 ...]
-pyinit compose -s argc,git-local -p <name> -d "<description>" -o CLAUDE.md
+cladev script <name> [dep1 dep2 ...]
+cladev compose -s argc,git-local -p <name> -d "<description>" -o CLAUDE.md
 ```
 
 Show the generated CLAUDE.md.

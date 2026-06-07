@@ -1,76 +1,98 @@
-# python-package-template
+# cladev — operationalize common patterns in Claude-based development
 
-A meta-package providing composable stanzas, prompt templates, and Claude Code commands for consistent Python package development.
+cladev is a Python package providing composable stanzas, prompt templates, and Claude Code commands for consistent single-script or package development in Python and Bash.
 
-## Structure
+## Project structure
 
-- `pyinit` — extended scaffolding script (bash + `argc`); idempotent
-- `stanzas/` — composable CLAUDE.md fragments (Markdown with YAML frontmatter)
-- `prompts/` — initial prompt templates for new sessions
-- `commands/` — Claude Code custom slash command definitions
+- `src/cladev/` — Python package source
+  - `cli.py` — Click CLI entry point (`cladev` command group)
+  - `scaffold.py` — business logic for `script` and `project` subcommands
+  - `compose.py` — business logic for stanza/prompt loading and composition
+  - `install.py` — business logic for `cladev setup`
+  - `stanzas/` — composable CLAUDE.md fragment files (package data)
+  - `prompts/` — initial prompt template files (package data)
+  - `commands/` — Claude Code command files (package data, installed by `cladev setup`)
+- `commands/` — canonical source for Claude Code slash command `.md` files
 
-## Using pyinit
+**Important:** `commands/*.md` and `src/cladev/commands/*.md` are separate copies that must
+be kept in sync. Edit `commands/` (the canonical source), then copy to `src/cladev/commands/`:
+```bash
+cp commands/*.md src/cladev/commands/
+```
+`cladev setup` installs from the package data (`src/cladev/commands/`). The project's own
+`.claude/commands/` symlinks to `commands/` for live editing during development.
+- `tests/` — unit tests
+
+## Using cladev
 
 ```
-pyinit stanzas                                       # list available stanzas
-pyinit project myapp click rich                      # scaffold a package + deps
-pyinit compose -s uv,click-cli,code-layering \
+cladev stanzas                                       # list available stanzas
+cladev project myapp click rich                      # scaffold a package + deps
+cladev compose -s uv,click-cli,code-layering \
                -p myapp -d "Does X" -o myapp/CLAUDE.md
-pyinit prompt build-first -p myapp                  # show prompt template
-pyinit prompt --list                                 # list available prompts
+cladev prompt build-first -p myapp                  # show prompt template
+cladev prompt --list                                 # list available prompts
 ```
 
 Stanza variables: `{{PACKAGE}}` and `{{COMMAND}}` are substituted via `--package` and `--command`. `--command` defaults to `--package` when omitted.
 
 The `--dry-run / -n` flag is available on all subcommands.
 
-## Installing Claude Code commands
+## Stanza and prompt format
 
-Copy or symlink from `commands/` to `~/.claude/commands/` for user-global access:
-
-```bash
-ln -s /path/to/python-package-template/commands/pkg-init.md ~/.claude/commands/
-ln -s /path/to/python-package-template/commands/pkg-compose.md ~/.claude/commands/
-```
-
-Or into `.claude/commands/` within a specific project for per-project scope. After symlinking, invoke as `/pkg-init` or `/pkg-compose` inside any Claude Code session.
-
-## Typical new-project workflow
-
-```
-/pkg-init              # interactive: scaffolds project, writes CLAUDE.md, shows prompt
-```
-
-Then paste the generated prompt (filled in) as the first message of the new session.
-
-For follow-up sessions in an existing project:
-
-```
-pyinit prompt followup -p myapp
-```
-
-## Adding stanzas
-
-Create `stanzas/<name>.md` with YAML frontmatter:
+Stanza files live in `src/cladev/stanzas/<name>.md`; prompt files in `src/cladev/prompts/<name>.md`. Both use YAML frontmatter:
 
 ```markdown
 ---
 name: my-stanza
-description: One-line description shown in pyinit stanzas
-vars: [PACKAGE, COMMAND]   # informational: which {{VAR}} placeholders are used
+description: One-line description shown in cladev stanzas
+vars: [PACKAGE, COMMAND]   # which {{VAR}} placeholders appear in the body
 ---
 
 Content using {{PACKAGE}} and {{COMMAND}} placeholders...
 ```
 
-Stanza files are plain Markdown. The frontmatter is stripped before inclusion in the assembled CLAUDE.md.
+The frontmatter is stripped before inclusion in the assembled CLAUDE.md.
 
-## Adding prompts
+## Installing Claude Code commands
 
-Create `prompts/<name>.md` with the same frontmatter format. The same `{{PACKAGE}}` / `{{COMMAND}}` substitution applies.
+Copy or symlink from `commands/` into `~/.claude/commands/` for user-global access, or into `.claude/commands/` within a specific project for per-project scope:
 
-## Extending pyinit
+```bash
+ln -s /path/to/cladev/commands/pkg-init.md ~/.claude/commands/
+ln -s /path/to/cladev/commands/pkg-compose.md ~/.claude/commands/
+```
 
-`pyinit` is a bash script using `argc` for argument parsing. Each subcommand is a bash function annotated with `@cmd`, `@option`, `@arg`, and `@flag` comments. Add new subcommands by adding annotated functions, then register the subcommand name in the `case` dispatch block at the bottom of the script.
+After symlinking, invoke as `/pkg-init` or `/pkg-compose` inside any Claude Code session.
 
-The `SCRIPT_DIR` variable points to the directory containing `pyinit`, which is where `stanzas/` and `prompts/` are resolved by default. Override with `PYINIT_STANZAS_DIR` or `PYINIT_PROMPTS_DIR` environment variables, or per-invocation with `--stanzas-dir` / `--prompts-dir` options.
+## Configuration
+
+Override stanza and prompt search paths via CLI options (`--stanzas-dir`, `--prompts-dir`), environment variables (`CLADEV_STANZAS_DIR`, `CLADEV_PROMPTS_DIR`), or `~/.config/cladev/config.toml`. Resolution order: CLI option → env var → config file → package data default (inside the installed package).
+
+## Code structure
+
+`cli.py` contains only Click decorators and argument parsing — no data logic. `scaffold.py` implements script and project creation. `compose.py` implements stanza/prompt file loading, frontmatter parsing, variable substitution, and assembly. Keep these layers separate.
+
+---
+
+The main entry is a command line program based on Click:
+
+```
+cladev [general-options] <command> [command-options-and-arguments]
+```
+
+CLI commands do something and then exit. With some exceptions, every command emits a help message if given neither options nor arguments. An explicit `-h/--help` is accepted by every command and exits ignoring other arguments.
+
+The implementation is well factored and layered. CLI and UI modules contain no data processing logic; that logic lives in separate Python modules. As new functionality is added or reused across commands, it is factored out — follow DRY, not copy-paste.
+
+cladev uses `uv` for development.
+
+```
+uv sync              # update development area after changes to pyproject.toml
+uv run pytest        # run unit tests
+uv run cladev        # run CLI
+```
+
+cladev follows freedesktop's XDG convention to locate configuration files, hold state, and use file cache. It accepts a `config.toml` on the command line or looks for one at `~/.config/cladev/config.toml`. Configuration is layered in last-one-wins order: environment variables → config file → command line options.
+
+Tests live in `tests/` and run with `uv run pytest`. Write tests for new functionality. Keep tests focused and independent; avoid mocking internals.

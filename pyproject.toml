@@ -1,0 +1,28 @@
+[project]
+name = "cladev"
+version = "0.1.0"
+description = "Add your description here"
+readme = {file = "README.org", content-type = "text/org"}
+authors = [
+    { name = "Brett Viren", email = "brett.viren@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "click>=8.4.1",
+    "platformdirs>=4.10.0",
+]
+
+[project.scripts]
+cladev = "cladev.cli:cli"
+
+[tool.setuptools.package-data]
+cladev = ["stanzas/*.md", "prompts/*.md", "commands/*.md"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+]
