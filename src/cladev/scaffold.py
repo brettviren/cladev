@@ -166,6 +166,21 @@ def project_policy(name: str, dry_run: bool) -> int:
         else:
             print(f"Note: {readme_md} has content, leaving in place")
 
+    gitignore = Path(name) / ".gitignore"
+    required_entries = [".claude", ".beads", ".venv"]
+    existing_lines = gitignore.read_text().splitlines() if gitignore.exists() else []
+    missing_entries = [e for e in required_entries if e not in existing_lines]
+    if missing_entries:
+        if dry_run:
+            print(f"[dry-run] would add to {gitignore}: {', '.join(missing_entries)}")
+        else:
+            with gitignore.open("a") as f:
+                if existing_lines and existing_lines[-1] != "":
+                    f.write("\n")
+                for entry in missing_entries:
+                    f.write(f"{entry}\n")
+            print(f"Added to {gitignore}: {', '.join(missing_entries)}")
+
     return 0
 
 

@@ -1,3 +1,7 @@
 build
 *.egg-info
 __pycache__
+
+.claude
+.beads
+.venv
