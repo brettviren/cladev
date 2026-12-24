@@ -168,7 +168,8 @@ def project_policy(name: str, dry_run: bool) -> int:
 
     gitignore = Path(name) / ".gitignore"
     required_entries = [".claude", ".beads", ".venv", "*.egg-info","*.py[oc]",
-                        "__pycache__",".envrc",".direnv","dist","wheels","build"]
+                        "__pycache__",".envrc",".direnv","dist","wheels","build",
+                        "uv.lock",".python-version"]
     existing_lines = gitignore.read_text().splitlines() if gitignore.exists() else []
     missing_entries = [e for e in required_entries if e not in existing_lines]
     if missing_entries:

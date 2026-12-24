@@ -22,6 +22,8 @@ def test_project_policy_creates_gitignore_with_required_entries(tmp_path):
     assert ".claude" in lines
     assert ".beads" in lines
     assert ".venv" in lines
+    assert "uv.lock" in lines
+    assert ".python-version" in lines
 
 
 def test_project_policy_adds_missing_entries_to_existing_gitignore(tmp_path):
@@ -39,8 +41,8 @@ def test_project_policy_adds_missing_entries_to_existing_gitignore(tmp_path):
 
 def test_project_policy_leaves_gitignore_untouched_when_entries_present(tmp_path):
     proj = _make_project(tmp_path)
-    original = ".claude\n.beads\n.venv\n"
-    (proj / ".gitignore").write_text(original)
+    project_policy(str(proj), dry_run=False)
+    original = (proj / ".gitignore").read_text()
 
     project_policy(str(proj), dry_run=False)
 
