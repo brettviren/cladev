@@ -6,3 +6,4 @@ __pycache__
 .beads
 .venv
 uv.lock
+.python-version
