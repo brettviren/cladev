@@ -10,6 +10,7 @@ import click
 from cladev import compose as _compose
 from cladev import install as _install
 from cladev import scaffold as _scaffold
+from cladev.completers import complete_dir, complete_file, complete_prompt, complete_stanzas
 from cladev.completions import add_completions
 
 
@@ -26,7 +27,7 @@ def cli(ctx: click.Context, dry_run: bool) -> None:
 
 
 @cli.command()
-@click.argument("name")
+@click.argument("name", shell_complete=complete_file)
 @click.argument("deps", nargs=-1)
 @click.pass_context
 def script(ctx: click.Context, name: str, deps: tuple[str, ...]) -> None:
@@ -40,7 +41,7 @@ def script(ctx: click.Context, name: str, deps: tuple[str, ...]) -> None:
 
 
 @cli.command()
-@click.argument("name")
+@click.argument("name", shell_complete=complete_dir)
 @click.argument("deps", nargs=-1)
 @click.pass_context
 def project(ctx: click.Context, name: str, deps: tuple[str, ...]) -> None:
@@ -55,6 +56,7 @@ def project(ctx: click.Context, name: str, deps: tuple[str, ...]) -> None:
 
 @cli.command("stanzas")
 @click.option("--stanzas-dir", "stanzas_dir", default=None, envvar="CLADEV_STANZAS_DIR",
+              shell_complete=complete_dir,
               help="Directory containing stanza files.")
 def list_stanzas(stanzas_dir: str | None) -> None:
     """List available stanzas for CLAUDE.md composition."""
@@ -72,7 +74,7 @@ def list_stanzas(stanzas_dir: str | None) -> None:
 
 
 @cli.command()
-@click.option("-s", "--stanzas", "stanza_names", required=True,
+@click.option("-s", "--stanzas", "stanza_names", required=True, shell_complete=complete_stanzas,
               help="Comma-separated stanza names to include.")
 @click.option("-p", "--package", default="PACKAGE",
               help="Package name, substituted for {{PACKAGE}}.")
@@ -80,9 +82,10 @@ def list_stanzas(stanzas_dir: str | None) -> None:
               help="CLI command name for {{COMMAND}} (defaults to package name).")
 @click.option("-d", "--description", default="",
               help="One-line project description (added as header).")
-@click.option("-o", "--out", default=None,
+@click.option("-o", "--out", default=None, shell_complete=complete_file,
               help="Output file path (default: stdout).")
 @click.option("--stanzas-dir", "stanzas_dir", default=None, envvar="CLADEV_STANZAS_DIR",
+              shell_complete=complete_dir,
               help="Directory containing stanza files.")
 @click.pass_context
 def compose(
@@ -121,7 +124,7 @@ def compose(
 
 
 @cli.command()
-@click.argument("name", required=False)
+@click.argument("name", required=False, shell_complete=complete_prompt)
 @click.option("-l", "--list", "list_prompts", is_flag=True,
               help="List available prompts instead of showing one.")
 @click.option("-p", "--package", default="PACKAGE",
@@ -129,6 +132,7 @@ def compose(
 @click.option("-c", "--command", default=None,
               help="CLI command name for {{COMMAND}} (defaults to package name).")
 @click.option("--prompts-dir", "prompts_dir", default=None, envvar="CLADEV_PROMPTS_DIR",
+              shell_complete=complete_dir,
               help="Directory containing prompt files.")
 def prompt(
     name: str | None,
