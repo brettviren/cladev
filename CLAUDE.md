@@ -9,6 +9,7 @@ cladev is a Python package providing composable stanzas, prompt templates, and C
   - `scaffold.py` — business logic for `script` and `project` subcommands
   - `compose.py` — business logic for stanza/prompt loading and composition
   - `install.py` — business logic for `cladev setup`
+  - `completions.py` — the `completions` command (same file in several packages; do not edit here alone)
   - `stanzas/` — composable CLAUDE.md fragment files (package data)
   - `prompts/` — initial prompt template files (package data)
   - `commands/` — Claude Code command files (package data, installed by `cladev setup`)

@@ -10,6 +10,7 @@ import click
 from cladev import compose as _compose
 from cladev import install as _install
 from cladev import scaffold as _scaffold
+from cladev.completions import add_completions
 
 
 @click.group()
@@ -182,3 +183,6 @@ def setup(ctx: click.Context, user: bool, force: bool) -> None:
     """
     rc = _install.setup(user=user, force=force, dry_run=ctx.obj["dry_run"])
     sys.exit(rc)
+
+
+add_completions(cli, "cladev")

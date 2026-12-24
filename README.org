@@ -69,6 +69,22 @@ cladev prompt build-first -p myapp  # print filled-in prompt for myapp
 
 Copy the output, fill in the ~[Replace this section...]~ line with what your package should do, then paste it as the first message in a new Claude Code session inside the package directory.
 
+** Shell completion
+
+#+begin_src shell
+cladev completions                  # print code for the current shell
+cladev completions -s fish          # ... for a given shell (bash, zsh, fish, powershell)
+cladev completions -i               # install it where the shell finds it
+cladev completions -s zsh -o ~/.zfunc/_cladev
+#+end_src
+
+=-i/--install= writes
+=~/.local/share/bash-completion/completions/cladev= (bash, needs the
+bash-completion package) or =~/.config/fish/completions/cladev.fish= (fish) and
+prints the path.  For zsh and PowerShell use =-o/--output=; for zsh, put
+=fpath+=~/.zfunc= before =compinit= in =~/.zshrc=.  An existing file is only
+overwritten with =-f/--force=.
+
 * Available Stanzas
 
 | Stanza          | Description                                      |
